@@ -1492,86 +1492,6 @@ async function jrFallback(ref) {
   }
   return null;
 }
-async function resolve(ref) {
-  const unpacked = await getPlayerPayload(ref);
-  if (!unpacked || !Array.isArray(unpacked.langs) || unpacked.langs.length === 0) {
-    const jr = await jrFallback(ref);
-    if (jr) return jr;
-    throw typeof kino !== "undefined" && kino.error ? kino.error("unavailable", "No hay servidores disponibles para reproducir") : new Error("No hay servidores de video disponibles");
-  }
-  const preferred = typeof kino !== "undefined" && kino.config && kino.config.get("preferredLang") || "latino";
-  const sortedLangs = [...unpacked.langs].sort((a, b) => {
-    const aLabel = (a.label || "").toLowerCase();
-    const bLabel = (b.label || "").toLowerCase();
-    if (preferred === "latino" && aLabel.includes("lat")) return -1;
-    if (preferred === "latino" && bLabel.includes("lat")) return 1;
-    if (preferred === "castellano" && (aLabel.includes("cast") || aLabel.includes("esp"))) return -1;
-    if (preferred === "castellano" && (bLabel.includes("cast") || bLabel.includes("esp"))) return 1;
-    if (preferred === "subtitulado" && aLabel.includes("sub")) return -1;
-    if (preferred === "subtitulado" && bLabel.includes("sub")) return 1;
-    return 0;
-  });
-  const langFlags = {
-    latino: "\u{1F1F2}\u{1F1FD} Latino",
-    castellano: "\u{1F1EA}\u{1F1F8} Castellano",
-    subtitulado: "\u{1F1FA}\u{1F1F8} Subtitulado"
-  };
-  const tasks = [];
-  for (const l of sortedLangs) {
-    if (!Array.isArray(l.servers)) continue;
-    const rawLang = (l.label || "").toLowerCase();
-    let langLabel = l.label || "Audio";
-    if (rawLang.includes("lat")) langLabel = langFlags.latino;
-    else if (rawLang.includes("cast") || rawLang.includes("esp")) langLabel = langFlags.castellano;
-    else if (rawLang.includes("sub")) langLabel = langFlags.subtitulado;
-    for (let i = 0; i < l.servers.length; i++) {
-      const s = l.servers[i];
-      const src = s.src || "";
-      if (!src) continue;
-      tasks.push({
-        src,
-        title: s.title || `Servidor ${i + 1}`,
-        langLabel,
-        referer: ref
-      });
-    }
-  }
-  if (tasks.length === 0) {
-    const jr = await jrFallback(ref);
-    if (jr) return jr;
-    throw typeof kino !== "undefined" && kino.error ? kino.error("unavailable", "No hay servidores disponibles para reproducir") : new Error("No hay servidores disponibles");
-  }
-  const results = await Promise.allSettled(
-    tasks.map(async (t) => {
-      const resolved = await resolveSingleServer(t.src, t.referer);
-      if (!resolved || !resolved.url) return null;
-      return {
-        ...resolved,
-        label: `${resolved.serverName || t.title} (${t.langLabel})`
-      };
-    })
-  );
-  const successful = results.filter((r) => r.status === "fulfilled" && r.value).map((r) => r.value);
-  if (successful.length === 0) {
-    const jr = await jrFallback(ref);
-    if (jr) return jr;
-    throw typeof kino !== "undefined" && kino.error ? kino.error("unavailable", "No se pudo reproducir ning\xFAn servidor disponible") : new Error("No se pudo resolver ning\xFAn servidor");
-  }
-  const primary = successful[0];
-  const alternatives = successful.slice(1).map((s) => ({
-    name: s.label,
-    url: s.url,
-    mime: s.mime,
-    headers: s.headers
-  }));
-  const resObj = {
-    url: primary.url,
-    mime: primary.mime
-  };
-  if (primary.headers) resObj.headers = primary.headers;
-  if (alternatives.length > 0) resObj.alternatives = alternatives;
-  return resObj;
-}
 async function categories() {
   return [
     { id: "peliculas", ref: "peliculas", title: "Pel\xEDculas", titleEn: "Movies", icon: "movie" },
@@ -1752,6 +1672,319 @@ async function cineScreenEvent(ev) {
   }
   return { state: {} };
 }
+var RESOLVE_MS = 18e3;
+var RESOLVE_BROWSER_MS = 56e3;
+var ATTEMPT_MS = 5200;
+var INTENTOS_MAX = 8;
+var MAX_ALTERNATIVAS = 8;
+var CACHE_OK = 30 * 60 * 1e3;
+var UA = "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 Chrome/120 Safari/537.36";
+var ANUNCIO = /tiktokcdn|doubleclick|googlesyndication|adserver|popads|onclickads|propellerads|hilltopads|\/ads?\//i;
+var restante = (hasta) => Math.max(0, Number(hasta || 0) - Date.now());
+var pareceAnuncio = (url) => ANUNCIO.test(String(url || ""));
+var esManifiesto = (url) => /\.(m3u8|mpd)(\?|$)/i.test(String(url || ""));
+var puertaDisponible = () => {
+  try {
+    return !!(typeof kino !== "undefined" && kino.plugins && typeof kino.plugins.call === "function");
+  } catch (_) {
+    return false;
+  }
+};
+function cacheGet(key) {
+  try {
+    const raw = kino.storage.get(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch (_) {
+    return null;
+  }
+}
+function cacheSet(key, value, ttlMs) {
+  try {
+    kino.storage.set(key, JSON.stringify(value), ttlMs ? { ttlMs } : void 0);
+  } catch (_) {
+  }
+}
+var claveOk = (ref) => "ok:" + String(ref);
+async function listaSana(url, headers, hasta) {
+  const pide = { headers: { "User-Agent": UA, ...headers || {} }, timeoutMs: Math.max(1500, Math.min(6e3, restante(hasta || Date.now() + 6e3))) };
+  try {
+    const r = await kino.fetch(url, pide);
+    if (!r.ok) return Number(r.status) >= 500;
+    const txt = await r.text();
+    if (txt.indexOf("#EXTM3U") < 0) return false;
+    const lineas = txt.split("\n").filter((l) => l && l.charAt(0) !== "#");
+    if (txt.indexOf("#EXTINF") >= 0) return lineas.length >= 2;
+    if (!lineas[0]) return false;
+    const v = await kino.fetch(new URL(lineas[0], url).href, pide);
+    if (!v.ok) return false;
+    const vt = await v.text();
+    return vt.indexOf("#EXTM3U") >= 0;
+  } catch (_) {
+    return true;
+  }
+}
+async function manifiestoVivo(url, headers, hasta) {
+  if (!esManifiesto(url)) return true;
+  if (restante(hasta) < 3e3) return true;
+  return listaSana(url, headers, hasta);
+}
+function streamDePuerta(res, referer, nombre) {
+  const lista = res && Array.isArray(res.streams) ? res.streams : [];
+  const elegido = lista.find((s) => s && s.url && (s.kind === "hls" || esManifiesto(s.url))) || lista.find((s) => s && s.url);
+  if (!elegido) return null;
+  const hls = elegido.kind === "hls" || esManifiesto(elegido.url);
+  const headers = { "User-Agent": UA };
+  if (elegido.referer || referer) headers.Referer = elegido.referer || referer;
+  if (Array.isArray(elegido.headers)) {
+    for (const h of elegido.headers) if (h && h.name) headers[h.name] = String(h.value);
+  } else if (elegido.headers && typeof elegido.headers === "object") {
+    for (const k of Object.keys(elegido.headers)) if (elegido.headers[k] != null) headers[k] = String(elegido.headers[k]);
+  }
+  const subs = (Array.isArray(res && res.subtitles) ? res.subtitles : []).filter((s) => s && typeof s.url === "string" && s.url).slice(0, 30).map((s) => ({ url: s.url, lang: typeof s.lang === "string" && s.lang || "und" }));
+  const out = {
+    url: elegido.url,
+    mime: hls ? "application/x-mpegURL" : elegido.kind === "mp4" ? "video/mp4" : void 0,
+    headers,
+    servidor: elegido.server || nombre
+  };
+  if (subs.length) out.subtitles = subs;
+  return out;
+}
+async function ordenaConResolver(lista, hasta) {
+  if (lista.length < 2 || !puertaDisponible()) return lista;
+  try {
+    const r = await kino.plugins.call("resolver", "rank", { urls: lista.slice(0, 64).map((s) => s.src) });
+    const scores = r && Array.isArray(r.scores) ? r.scores : null;
+    if (!scores) return lista;
+    return lista.map((s, i) => ({ s, i, score: typeof scores[i] === "number" ? scores[i] : 0 })).filter((x) => x.score >= 0).sort((a, b) => b.score - a.score || a.i - b.i).map((x) => x.s);
+  } catch (_) {
+    return lista;
+  }
+}
+function servidoresDe(payload) {
+  const preferida = String(kino.config.get("preferredLang") || "latino");
+  const flags = {
+    latino: "\u{1F1F2}\u{1F1FD} Latino",
+    castellano: "\u{1F1EA}\u{1F1F8} Castellano",
+    subtitulado: "\u{1F1FA}\u{1F1F8} Subtitulado"
+  };
+  const peso = (l) => {
+    const s = String(l || "").toLowerCase();
+    if (preferida === "latino") return s.includes("lat") ? 0 : 1;
+    if (preferida === "castellano") return s.includes("cast") || s.includes("esp") ? 0 : 1;
+    if (preferida === "subtitulado") return s.includes("sub") ? 0 : 1;
+    return 0;
+  };
+  const langs = (payload && Array.isArray(payload.langs) ? payload.langs.slice() : []).sort((a, b) => peso(a && a.label) - peso(b && b.label));
+  const out = [];
+  for (const l of langs) {
+    if (!l || !Array.isArray(l.servers)) continue;
+    const raw = String(l.label || "").toLowerCase();
+    const langLabel = raw.includes("lat") ? flags.latino : raw.includes("cast") || raw.includes("esp") ? flags.castellano : raw.includes("sub") ? flags.subtitulado : l.label || "Audio";
+    for (let i = 0; i < l.servers.length; i++) {
+      const s = l.servers[i];
+      const src = s && s.src;
+      if (!src || pareceAnuncio(src)) continue;
+      out.push({ src, titulo: (s.title || `Servidor ${i + 1}`).slice(0, 60), langLabel, i });
+    }
+  }
+  return out;
+}
+async function intentaServidor(s, watchRef, hasta, permitirNavegador) {
+  const limite = Math.max(1200, Math.min(15e3, restante(hasta)));
+  if (puertaDisponible()) {
+    try {
+      const res = await kino.plugins.call("resolver", "resolve", { url: s.src, referer: watchRef, timeoutMs: Math.min(limite, ATTEMPT_MS * 2) });
+      const stream = streamDePuerta(res, watchRef, s.titulo);
+      if (stream) return stream;
+      const pideNavegador = !!(res && Array.isArray(res.needs_browser) && res.needs_browser.length);
+      const muerto = !!(res && Array.isArray(res.dead) && res.dead.some((d) => String(d) === String(s.src) || d && d.url === s.src));
+      if (muerto) return null;
+      if (!pideNavegador) return null;
+    } catch (_) {
+    }
+  }
+  if (s.src.includes("vidara")) {
+    const res = await resolveVidara(s.src);
+    if (res && res.url) return { ...res, servidor: "Vidara" };
+  } else if (s.src.includes("savefiles")) {
+    const res = await resolveSavefiles(s.src);
+    if (res && res.url) return { ...res, servidor: "Savefiles" };
+  }
+  if (permitirNavegador) return capturaDeServidor(s, watchRef, hasta);
+  return null;
+}
+async function capturaDeServidor(s, watchRef, hasta) {
+  if (!(typeof kino !== "undefined" && kino.browser && typeof kino.browser.capture === "function")) return null;
+  if (restante(hasta) < 6e3) return null;
+  try {
+    const page = await kino.browser.capture(s.src, {
+      timeoutMs: Math.min(15e3, restante(hasta) - 3e3),
+      match: ".m3u8|.mp4",
+      headers: { Referer: watchRef }
+    });
+    const media = (page && Array.isArray(page.media) ? page.media : []).filter((m) => m && m.url && !pareceAnuncio(m.url));
+    const manifiestos = media.filter((m) => m.mime === "application/x-mpegURL" || esManifiesto(m.url));
+    for (const m of manifiestos.slice(0, 3)) {
+      if (await listaSana(m.url, m.headers, hasta)) {
+        return { url: m.url, mime: "application/x-mpegURL", headers: { "User-Agent": UA, Referer: m.headers && m.headers.Referer || s.src }, servidor: "Web Player" };
+      }
+    }
+    const mp4 = media.find((m) => /\.mp4(\?|$)/i.test(m.url));
+    if (mp4) return { url: mp4.url, mime: "video/mp4", headers: { "User-Agent": UA, Referer: s.src }, servidor: "Web Player" };
+  } catch (_) {
+  }
+  return null;
+}
+async function primerasCopias(servidores, watchRef, hasta, limite) {
+  const out = [];
+  const cola = servidores.slice(0, limite);
+  let i = 0;
+  const trabajadores = Array.from({ length: Math.min(2, cola.length) }, async () => {
+    while (i < cola.length) {
+      const s = cola[i++];
+      if (restante(hasta) < 1200) return;
+      const r = await intentaServidor(s, watchRef, hasta, true);
+      if (r && r.url && !pareceAnuncio(r.url) && await manifiestoVivo(r.url, r.headers, hasta)) {
+        out.push({ ...r, orden: s.i, etiqueta: `${s.langLabel} \xB7 ${s.titulo}` });
+        if (out.length >= 2) return;
+      }
+    }
+  });
+  await Promise.all(trabajadores);
+  return out.sort((a, b) => a.orden - b.orden);
+}
+var refAlt = (watchRef, indice) => `alt:${indice}:${watchRef}`;
+var parseAlt = (ref) => {
+  const m = /^alt:(\d+):([\s\S]+)$/.exec(String(ref || ""));
+  return m ? { indice: Number(m[1]), watch: m[2] } : null;
+};
+function comoAlternativa(copia, watchRef) {
+  const out = { label: String(copia.etiqueta || copia.label || "Copia").slice(0, 120) };
+  if (copia.ref) out.ref = copia.ref;
+  else {
+    out.url = copia.url;
+    if (copia.mime) out.mime = copia.mime;
+    if (copia.headers) out.headers = copia.headers;
+  }
+  return out;
+}
+async function resuelveAlt(ref, hasta) {
+  const alt = parseAlt(ref);
+  if (!alt) throw kino.error("not_found", "copia inv\xE1lida", { userMessage: "Esa copia ya no est\xE1 disponible." });
+  const payload = await getPlayerPayload(alt.watch);
+  const servidores = servidoresDe(payload);
+  const s = servidores[alt.indice];
+  if (!s) throw kino.error("not_found", "copia inexistente", { userMessage: "Esa copia ya no est\xE1 disponible." });
+  const copias = await primerasCopias([s], alt.watch, hasta, 1);
+  const copia = copias[0];
+  if (!copia) throw kino.error("unavailable", "copia sin stream", { userMessage: "Esa copia no se pudo reproducir. Prueba con otra." });
+  return armaSalida({ ...copia, etiqueta: `${s.langLabel} \xB7 ${s.titulo}` }, alt.watch);
+}
+function armaSalida(copia, watchRef) {
+  const resObj = { url: copia.url };
+  if (copia.mime) resObj.mime = copia.mime;
+  if (copia.headers) resObj.headers = copia.headers;
+  if (Array.isArray(copia.subtitles) && copia.subtitles.length) resObj.subtitles = copia.subtitles;
+  resObj.label = String(copia.etiqueta || copia.label || "Servidor").slice(0, 120);
+  if (Array.isArray(copia.alternatives) && copia.alternatives.length) resObj.alternatives = copia.alternatives.slice(0, MAX_ALTERNATIVAS);
+  return resObj;
+}
+async function resolve(ref) {
+  globalThis.__kinoDropPendingFetches = true;
+  const conNavegador = !!(typeof kino !== "undefined" && kino.browser && typeof kino.browser.capture === "function");
+  const hasta = Date.now() + (conNavegador ? RESOLVE_BROWSER_MS : RESOLVE_MS);
+  if (/^alt:\d+:/.test(String(ref || ""))) {
+    try {
+      return await resuelveAlt(ref, hasta);
+    } catch (e) {
+      throw e && e.code ? e : kino.error("unavailable", "copia sin stream", { userMessage: "No se encontr\xF3 una copia que se pueda reproducir." });
+    }
+  }
+  const guardado = cacheGet(claveOk(ref));
+  if (guardado && typeof guardado.url === "string" && Date.now() - (guardado.at || 0) < CACHE_OK) {
+    if (!esManifiesto(guardado.url) || await listaSana(guardado.url, guardado.headers, Date.now() + 4e3)) {
+      const copias2 = (Array.isArray(guardado.alternatives) ? guardado.alternatives : []).filter((a) => a && typeof a.ref === "string");
+      return armaSalida({ ...guardado, etiqueta: guardado.label, alternatives: copias2 });
+    }
+    try {
+      kino.storage.remove(claveOk(ref));
+    } catch (_) {
+    }
+  }
+  let payload = null;
+  try {
+    payload = await getPlayerPayload(ref);
+  } catch (_) {
+    payload = null;
+  }
+  const servidores = servidoresDe(payload);
+  if (!servidores.length) {
+    const jr2 = await jrFallback(ref);
+    if (jr2) return jr2;
+    throw kino.error("not_found", "sin servidores en el reproductor", {
+      userMessage: "Este t\xEDtulo no est\xE1 disponible en GnulaONE."
+    });
+  }
+  const orden = await ordenaConResolver(servidores, hasta);
+  const copias = await primerasCopias(orden, ref, hasta, Math.min(INTENTOS_MAX, orden.length));
+  if (copias.length) {
+    const [primera, ...resto] = copias;
+    const alternatives = resto.map((c) => comoAlternativa(c, ref));
+    for (const s of orden.slice(INTENTOS_MAX)) {
+      if (alternatives.length >= MAX_ALTERNATIVAS) break;
+      alternatives.push({ label: `${s.langLabel} \xB7 ${s.titulo}`, ref: refAlt(ref, s.i) });
+    }
+    const salida = armaSalida({ ...primera, alternatives }, ref);
+    cacheSet(claveOk(ref), { ...salida, at: Date.now() }, CACHE_OK);
+    return salida;
+  }
+  if (conNavegador && restante(hasta) > 9e3) {
+    for (const s of orden.slice(0, 2)) {
+      const cap = await capturaDeServidor(s, ref, hasta);
+      if (cap) {
+        const salida = armaSalida({ ...cap, etiqueta: `${s.langLabel} \xB7 ${s.titulo}`, alternatives: [] }, ref);
+        cacheSet(claveOk(ref), { ...salida, at: Date.now() }, CACHE_OK);
+        return salida;
+      }
+      if (restante(hasta) < 7e3) break;
+    }
+  }
+  if (orden.length > 0) {
+    const jr2 = await jrFallback(ref);
+    if (jr2) return jr2;
+    throw kino.error("unavailable", "ning\xFAn servidor dio un stream limpio", {
+      userMessage: "No se encontr\xF3 una copia que se pueda reproducir. Prueba otra calidad en \xABServidor y calidad\xBB."
+    });
+  }
+  const jr = await jrFallback(ref);
+  if (jr) return jr;
+  throw kino.error("not_found", "sin copia reproducible", {
+    userMessage: "Este t\xEDtulo no est\xE1 disponible en GnulaONE."
+  });
+}
+async function prepare(ref) {
+  try {
+    globalThis.__kinoDropPendingFetches = true;
+    if (/^alt:\d+:/.test(String(ref || ""))) return;
+    if (cacheGet(claveOk(ref))) return;
+    const hasta = Date.now() + 9e3;
+    const payload = await getPlayerPayload(ref);
+    const servidores = servidoresDe(payload);
+    if (!servidores.length) return;
+    const orden = await ordenaConResolver(servidores, hasta);
+    const copias = await primerasCopias(orden, ref, hasta, 4);
+    if (!copias.length) return;
+    const [primera, ...resto] = copias;
+    const alternatives = resto.map((c) => comoAlternativa(c, ref));
+    for (const s of orden.slice(4)) {
+      if (alternatives.length >= MAX_ALTERNATIVAS) break;
+      alternatives.push({ label: `${s.langLabel} \xB7 ${s.titulo}`, ref: refAlt(ref, s.i) });
+    }
+    cacheSet(claveOk(ref), { ...armaSalida({ ...primera, alternatives }, ref), at: Date.now() }, CACHE_OK);
+  } catch (_) {
+  }
+}
 export {
   browse,
   categories,
@@ -1759,6 +1992,7 @@ export {
   cineScreenEvent,
   episodes,
   home,
+  prepare,
   resolve,
   screen,
   screenEvent,

@@ -1,7 +1,7 @@
 {
   "id": "gnulaone",
   "name": "GnulaONE",
-  "version": "8.4.0",
+  "version": "8.4.1",
   "apiVersion": 28,
   "entry": "plugin.js",
   "icon": "icon.png",
@@ -111,6 +111,6 @@
   },
   "signature": {
     "authorKey": "0036d8031405ef39f52a4c120617f46a8db166fa23867367f7ae68360f7e31cd",
-    "value": "ff9bf5fb40b40a3b50379a8cfda6a09080cea6fdc9b0a96379c202fc2a8b81783df60f4e884823ffb8d2bbff7e5bc2c090e991f93116bffe4f74b36f4298f30f"
+    "value": "93e71b6bca64612af261de240e55ef6d8c86fac169c11fcc32456943bdff5f6bbdd34388fd4d2fc44195dbfb82ee58de310e872baed37bdaaa8459dccaf29b03"
   }
 }

@@ -82,7 +82,7 @@ test("resolve: sin servidores avisa de que el título no está y no gasta el nav
   const t = Date.now();
   await assert.rejects(() => plugin.resolve(REF), (e) => {
     assert.equal(e.code, "not_found");
-    assert.match(e.userMessage || "", /servidores disponibles|no se pudo reproducir/i);
+    assert.match(e.userMessage || "", /no está disponible/i);
     return true;
   });
   assert.ok(Date.now() - t < 8000, "no espera como antes");
