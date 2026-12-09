@@ -12,7 +12,7 @@ import {
   resolveVidara,
   resolveSavefiles
 } from "./gnula.js";
-import { getToken, sources as jrSources } from "./juanresolve.js";
+import { getToken, sources as jrSources, verify as jrVerify } from "./juanresolve.js";
 
 let browseApp = null;
 function getBrowseApp() {
@@ -521,12 +521,67 @@ export async function section(ctx) {
   };
 }
 
+let jrActivated = false;
+let jrActivateError = false;
+
+function activationView() {
+  const children = [
+    { type: "Text", key: "jrName", text: "JuanResolve", textEn: "JuanResolve", style: "h3" },
+    { type: "Text", key: "jrPhrase", text: "Conecta Kino con JuanResolve para el catálogo y la reproducción.", textEn: "Connect Kino with JuanResolve for the catalog and playback.", style: "body" },
+    { type: "Text", key: "jrNote", text: "Hostear y mantener todo funcionando cuesta tiempo y dinero, apoya al desarrollador con una donación.", textEn: "Hosting and maintaining everything costs time and money, support the developer with a donation.", style: "body" },
+    { type: "ElevatedButton", key: "jrDonate", labelText: "Donar", labelTextEn: "Donate", onPressed: { go: { url: { href: "https://ko-fi.com/JuandreXter#checkoutModal" } } } },
+    { type: "ElevatedButton", key: "jrActivate", labelText: "Activar", labelTextEn: "Activate", onPressed: { event: "activate" } },
+  ];
+  if (jrActivateError) {
+    children.push({ type: "Text", key: "jrErr", text: "No encontramos tu token de JuanResolve en la bóveda.", textEn: "We could not find your JuanResolve token in the vault.", style: "body", color: "error" });
+  }
+  return {
+    type: "Column",
+    key: "jrActivateRoot",
+    mainAxisAlignment: "center",
+    crossAxisAlignment: "center",
+    gap: 12,
+    padding: 24,
+    children,
+  };
+}
+
 export async function screen(ctx) {
+  const token = getToken();
+  if (!token || !jrActivated) {
+    // Si hay token válido, intentar activar automáticamente una vez.
+    if (token && !jrActivated && !jrActivateError) {
+      try {
+        const r = await jrVerify(token);
+        if (r && r.status === 200 && r.data && r.data.ok) jrActivated = true;
+        else jrActivateError = true;
+      } catch (_) { jrActivateError = true; }
+    }
+    if (!jrActivated) return activationView();
+  }
   const app = getBrowseApp();
   return app.view(ctx);
 }
 
 export async function screenEvent(ev) {
+  if (ev && ev.name === "activate") {
+    const token = getToken();
+    const re = /^jr_[0-9a-f]{64}$/;
+    if (!token || !re.test(token)) {
+      jrActivateError = true;
+      return { state: {} };
+    }
+    try {
+      const r = await verify(token);
+      if (r && r.status === 200 && r.data && r.data.ok) {
+        jrActivated = true;
+        jrActivateError = false;
+      } else {
+        jrActivateError = true;
+      }
+    } catch (_) { jrActivateError = true; }
+    return { state: {} };
+  }
   const app = getBrowseApp();
   return app.event(ev);
 }
