@@ -129,14 +129,18 @@ var twin = (key, field = "text", vars) => {
   return { [field]: w.es, [field + "En"]: w.en };
 };
 var logo = () => ({
-  type: "Image",
-  key: "logo",
-  url: LOGO_DATA,
-  aspect: LOGO_ASPECT,
-  fit: "contain",
+  type: "Row",
+  key: "logoPill",
   h: 40,
-  alt: "GnulaONE",
-  altEn: "GnulaONE",
+  gap: 6,
+  padding: { top: 4, bottom: 4, start: 10, end: 10 },
+  radius: "full",
+  background: "surface",
+  crossAxisAlignment: "center",
+  children: [
+    { type: "Image", key: "logo", url: LOGO_DATA, aspect: LOGO_ASPECT, fit: "contain", h: 28, alt: "GnulaONE", altEn: "GnulaONE" },
+    { type: "Text", key: "logoText", text: "GnulaONE", textEn: "GnulaONE", style: "h5", bold: true }
+  ],
   fallback: { type: "Text", text: "GnulaONE", textEn: "GnulaONE", style: "h4" }
 });
 var tabBar = (active) => ({
