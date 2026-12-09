@@ -74,6 +74,24 @@ Para la portada inmersiva con pill flotante, usar el módulo `cine`:
 - El código base está en `/tmp/gnula-hd-jd/plugin.js` (líneas del módulo cine),
   adaptando `CINE_BRAND` y los nombres de las funciones.
 
+## 7. Portar el módulo de resolución (resolve + prepare)
+
+Fuente: `/tmp/gnula-hd-jd/plugin.js` líneas 1370-1717. Contiene constantes
+(`RESOLVE_MS`, `RESOLVE_BROWSER_MS`, `INTENTOS_MAX`, `MAX_ALTERNATIVAS`,
+`CACHE_OK`), helpers (`cacheGet`, `cacheSet`, `claveOk`, `esManifiesto`,
+`listaSana`, `servidoresDe`, `ordenaConResolver`, `primerasCopias`,
+`comoAlternativa`, `refAlt`, `armaSalida`, `resuelveAlt`, `capturaDeServidor`)
+y las funciones `resolve` y `prepare`.
+
+Pasos:
+1. Extraer las líneas 1370-1717 del plugin compilado de referencia.
+2. Reemplazar "GnulaHD" por el nombre del plugin.
+3. Cambiar `async function resolve/prepare` a `export async function`.
+4. Integrar el respaldo (Perfil B) llamando a `jrFallback(ref)` antes de cada
+   `throw` final, si el plugin usa JuanResolve.
+5. Añadir las funciones auxiliares (`jrFallback`, `getToken`, etc.) si faltan.
+6. Compilar y ejecutar `npm test` (test/resolve.test.mjs) hasta que pasen los 6.
+
 ## 6. Bump de versión
 
 - Cada cambio funcional sube la versión (patch para fixes, minor para features).
