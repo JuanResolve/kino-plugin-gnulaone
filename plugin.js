@@ -1595,22 +1595,6 @@ async function section(ctx) {
   };
 }
 async function screen(ctx) {
-  const token = typeof getToken === "function" ? getToken() : "";
-  if (!token) {
-    return {
-      type: "Column",
-      key: "jrActivate",
-      gap: 12,
-      padding: 16,
-      children: [
-        { type: "Text", key: "t1", text: "JuanResolve", textEn: "JuanResolve", style: "h3" },
-        { type: "Text", key: "t2", text: "Conecta Kino con JuanResolve para el cat\xE1logo y la reproducci\xF3n.", textEn: "Connect Kino with JuanResolve for the catalog and playback.", style: "body" },
-        { type: "Text", key: "t3", text: "Hostear y mantener todo funcionando cuesta tiempo y dinero, apoya al desarrollador con una donaci\xF3n.", textEn: "Hosting and maintaining everything costs time and money, support the developer with a donation.", style: "body" },
-        { type: "Button", key: "donate", label: "Donar", labelEn: "Donate", action: "openExternal", url: "https://ko-fi.com/JuandreXter#checkoutModal" },
-        { type: "Text", key: "t4", text: "No encontramos tu token de JuanResolve en la b\xF3veda.", textEn: "We could not find your JuanResolve token in the vault.", style: "body" }
-      ]
-    };
-  }
   const app = getBrowseApp();
   return app.view(ctx);
 }
