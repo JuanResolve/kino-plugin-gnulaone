@@ -1148,7 +1148,7 @@ async function call(token, path) {
   }
   return { status: r.status, data, text };
 }
-async function verify2(token) {
+async function verify(token) {
   return call(token, "/v1/auth/verify");
 }
 async function sources(token, tmdb) {
@@ -1629,7 +1629,7 @@ async function screen(ctx) {
   if (!token || !jrActivated) {
     if (token && !jrActivated && !jrActivateError) {
       try {
-        const r = await verify2(token);
+        const r = await verify(token);
         if (r && r.status === 200 && r.data && r.data.ok) jrActivated = true;
         else jrActivateError = true;
       } catch (_) {
@@ -1638,8 +1638,7 @@ async function screen(ctx) {
     }
     if (!jrActivated) return activationView();
   }
-  const app = getBrowseApp();
-  return app.view(ctx);
+  return cineScreen(ctx);
 }
 async function screenEvent(ev) {
   if (ev && ev.name === "activate") {
@@ -1662,12 +1661,102 @@ async function screenEvent(ev) {
     }
     return { state: {} };
   }
-  const app = getBrowseApp();
-  return app.event(ev);
+  return cineScreenEvent(ev);
+}
+function cineGo(it) {
+  return { id: it.id, ref: it.ref, title: it.title, kind: it.kind || "movie" };
+}
+function cineItem(it) {
+  return { id: it.id || it.ref || it.title, ref: it.ref, title: it.title || "Sin t\xEDtulo", kind: it.kind || "movie", poster: it.poster, backdrop: it.backdrop, year: it.year, rating: it.rating, genres: it.genres };
+}
+function cineRows(rows) {
+  return (Array.isArray(rows) ? rows : []).filter((r) => r && Array.isArray(r.items) && r.items.length).slice(0, 8).map((r) => ({ id: r.id || r.ref || r.title, title: r.title || "Cat\xE1logo", ref: r.ref, items: r.items.slice(0, 12).map(cineItem) }));
+}
+function cineMeta(it) {
+  const a = [it.kind === "series" ? "Serie" : it.kind === "anime" ? "Anime" : "Pel\xEDcula"];
+  if (it.year) a.push(String(it.year));
+  if (it.rating) a.push("\u2605 " + Number(it.rating).toFixed(1));
+  return a.join(" \xB7 ");
+}
+function cineHero(it, n, inset) {
+  const ch = [];
+  const image = it.backdrop || it.poster;
+  if (image) ch.push({ type: "Image", key: "cine-image-" + n, url: image, fit: "cover", h: 480, alt: it.title, positioned: { top: 0, left: 0, right: 0, bottom: 0 } });
+  ch.push({ type: "Image", key: "cine-scrim-" + n, url: CINE_SCRIM, fit: "cover", h: 320, alt: "", positioned: { left: 0, right: 0, bottom: 0, height: 320 } });
+  ch.push({ type: "Column", key: "cine-copy-" + n, gap: 8, positioned: { left: 16 + inset.left, right: 16 + inset.right, bottom: 12 }, children: [{ type: "Text", key: "cine-tag-" + n, text: "DESTACADO #" + (n + 1), style: "label", bold: true, color: "primary" }, { type: "Text", key: "cine-title-" + n, text: it.title, style: "h1", bold: true, maxLines: 2 }, { type: "Text", key: "cine-meta-" + n, text: cineMeta(it), style: "caption", color: "muted", maxLines: 1 }, { type: "Row", key: "cine-actions-" + n, gap: 8, children: [{ type: "ElevatedButton", key: "cine-play-" + n, flex: 1, icon: "play", labelText: "Ver ahora", onPressed: { go: { play: cineGo(it) } } }, { type: "TextButton", key: "cine-info-" + n, labelText: "M\xE1s info", onPressed: { go: { title: cineGo(it) } } }] }] });
+  return { type: "Stack", key: "cine-hero-" + n, h: 480, onTap: { go: { title: cineGo(it) } }, children: ch };
+}
+function cineTop(row) {
+  if (!row) return null;
+  const cells = row.items.slice(0, 10).map((it, i) => ({ type: "Stack", key: "cine-top-" + i, w: 200, h: 160, onTap: { go: { title: cineGo(it) } }, children: [...it.poster ? [{ type: "Image", key: "cine-poster-" + i, url: it.poster, fit: "cover", h: 160, radius: "medium", alt: it.title, positioned: { left: 64, top: 0, width: 107, height: 160 } }] : [], { type: "Text", key: "cine-rank-" + i, text: String(i + 1), style: "h1", bold: true, color: "primary", positioned: { left: 0, bottom: 0 } }] }));
+  return { type: "Column", key: "cine-top", gap: 8, children: [{ type: "Text", key: "cine-top-title", text: "Top 10", style: "h4", bold: true }, { type: "SingleChildScrollView", key: "cine-top-scroll", direction: "horizontal", gap: 8, children: cells }] };
+}
+function cinePill() {
+  return { type: "Row", key: "cine-pill", h: 48, gap: 4, padding: { top: 0, bottom: 0, start: 12, end: 8 }, radius: "full", background: "surface", onTap: "cine.menu", children: [{ type: "Text", key: "cine-brand", text: CINE_BRAND, style: "h5", bold: true }, { type: "Icon", key: "cine-chevron", name: "expand_more" }] };
+}
+async function cineScreen(ctx) {
+  const s = ctx && ctx.state || {};
+  const tv = ctx && ctx.device === "tv";
+  const caps = ctx && ctx.caps || [];
+  const immersive = !tv && caps.indexOf("immersive") >= 0;
+  const ins = immersive ? ctx.insets || {} : { top: 0, left: 0, right: 0 };
+  if (s.cineView === "menu") return { type: "Scaffold", key: "cine-menu", onBack: "cine.home", appBar: { type: "AppBar", key: "cine-menu-bar", mergeWithKinoBar: true, leading: { type: "IconButton", key: "cine-back", icon: "arrow_back", labelText: "Atr\xE1s", onPressed: "cine.home" }, title: "Men\xFA" }, body: { type: "Column", key: "cine-menu-list", padding: { top: 16, bottom: 16, start: 16, end: 16 }, gap: 8, children: CINE_TABS.map((t) => ({ type: "Row", key: "cine-menu-" + t.value, padding: { top: 12, bottom: 12, start: 16, end: 16 }, radius: "medium", background: t.value === (s.cineTab || "inicio") ? "primary" : "surface", onTap: "cine.tab." + t.value, children: [{ type: "Text", key: "cine-menu-text-" + t.value, text: t.label }] })) } };
+  if (s.cineView === "search") {
+    const items = s.cineSearch || [];
+    return { type: "Scaffold", key: "cine-search", onBack: "cine.home", appBar: { type: "AppBar", key: "cine-search-bar", mergeWithKinoBar: true, leading: { type: "IconButton", key: "cine-search-back", icon: "arrow_back", labelText: "Atr\xE1s", onPressed: "cine.home" }, title: "Buscar" }, body: { type: "SingleChildScrollView", key: "cine-search-scroll", children: [{ type: "Column", key: "cine-search-content", padding: { top: 16, bottom: 24, start: 16, end: 16 }, gap: 16, children: [{ type: "TextField", key: "cine-q", kind: "search", labelText: "Buscar", onSubmitted: "cine.search" }, ...items.length ? [{ type: "titleGrid", key: "cine-results", items, columns: { compact: 3, medium: 4, expanded: 6 } }] : s.cineQuery ? [{ type: "Text", key: "cine-none", text: "Sin resultados para " + s.cineQuery, color: "muted" }] : []] }] } };
+  }
+  const rows = s.cineRows || [];
+  const hero2 = rows.length ? rows[0].items.slice(0, 5) : [];
+  const rank = rows.find((r) => /popular|trend|top|tendencia/i.test(r.id + " " + r.title)) || rows[1];
+  const body = [hero2.length === 1 ? cineHero(hero2[0], 0, ins) : hero2.length ? { type: "PageView", key: "cine-pageview", h: 480, autoPlayMs: 7e3, children: hero2.map((x, i) => cineHero(x, i, ins)) } : { type: "Skeleton", key: "cine-loading", shape: "block", h: 480 }, { type: "Column", key: "cine-rows", gap: 24, padding: { top: 0, bottom: 24, start: 16, end: 16 }, children: [...cineTop(rank) ? [cineTop(rank)] : [], ...rows.filter((r) => !rank || r.id !== rank.id).map((r) => ({ type: "titleRail", key: "cine-rail-" + r.id, title: r.title, items: r.items, ref: r.ref, size: "medium" }))] }];
+  if (tv) return { type: "Scaffold", key: "cine-tv", appBar: { type: "AppBar", key: "cine-tv-bar", mergeWithKinoBar: true, title: CINE_BRAND, actions: [{ type: "IconButton", key: "cine-tv-search", icon: "search", labelText: "Buscar", onPressed: "cine.search.open" }, { type: "IconButton", key: "cine-tv-reload", icon: "refresh", labelText: "Recargar", onPressed: "cine.reload" }] }, body: { type: "SingleChildScrollView", key: "cine-tv-scroll", children: body } };
+  const top = (Number(ins.top) || 0) + 8, right = (Number(ins.right) || 0) + (immersive ? 64 : 12);
+  const out = { type: "Scaffold", key: "cine-main", immersive, body: { type: "Stack", key: "cine-stack", children: [{ type: "SingleChildScrollView", key: "cine-scroll", positioned: { top: 0, left: 0, right: 0, bottom: 0 }, children: body }, { ...cinePill(), positioned: { top, left: (Number(ins.left) || 0) + 12 } }, { type: "IconButton", key: "cine-refresh", icon: "refresh", labelText: "Recargar", onPressed: "cine.reload", positioned: { top, right: right + 56 } }, { type: "IconButton", key: "cine-search-open", icon: "search", labelText: "Buscar", onPressed: "cine.search.open", positioned: { top, right } }] } };
+  return out;
+}
+async function cineScreenEvent(ev) {
+  const s = ev && ev.state || {};
+  const n = String(ev && ev.name || "");
+  const value = ev && ev.value !== void 0 ? ev.value : ev && ev.arg;
+  if (n === "open" || n === "cine.reload") {
+    try {
+      const rows = cineRows(await home());
+      return { state: { cineView: "home", cineTab: s.cineTab || "inicio", cineRows: rows, cineSearch: [], cineQuery: "" } };
+    } catch (e) {
+      return { state: { cineView: "home", cineRows: [] }, toast: "No se pudo cargar" };
+    }
+  }
+  if (n === "cine.menu") return { state: { cineView: "menu" } };
+  if (n === "cine.home") return { state: { cineView: "home" } };
+  if (n === "cine.search.open") return { state: { cineView: "search", cineSearch: [], cineQuery: "" }, ui: [{ focus: "cine-q" }] };
+  if (n === "cine.search") {
+    const q = String(value || "").trim();
+    if (!q) return { state: { cineQuery: "", cineSearch: [] } };
+    try {
+      const r = await search({ q, type: "any", cursor: null });
+      const a = Array.isArray(r) ? r : r.items || [];
+      return { state: { cineQuery: q, cineSearch: a.slice(0, 24).map(cineItem) } };
+    } catch (e) {
+      return { state: { cineQuery: q, cineSearch: [] }, toast: "No se pudo buscar" };
+    }
+  }
+  if (n.indexOf("cine.tab.") === 0) {
+    const tab = n.slice(9);
+    try {
+      const rows = cineRows(await home());
+      const filtered = tab === "inicio" ? rows : rows.map((r) => ({ ...r, items: r.items.filter((x) => tab === "series" ? x.kind === "series" : x.kind !== "series") })).filter((r) => r.items.length);
+      return { state: { cineView: "home", cineTab: tab, cineRows: filtered } };
+    } catch (e) {
+      return { toast: "No se pudo cargar" };
+    }
+  }
+  return { state: {} };
 }
 export {
   browse,
   categories,
+  cineScreen,
+  cineScreenEvent,
   episodes,
   home,
   resolve,

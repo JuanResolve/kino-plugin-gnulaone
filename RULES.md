@@ -56,6 +56,24 @@ seguirlos.
 - Ambos perfiles requieren token, Fase 1 (activación) y pantalla previa con donación.
 - Token en la bóveda bajo la clave `jr.token`.
 
+## 6. Interfaz inmersiva (estilo cine)
+
+Para la portada inmersiva con pill flotante, usar el módulo `cine`:
+
+- `CINE_BRAND`: nombre del plugin (ej. "GnulaONE").
+- `CINE_TABS`: pestañas (inicio, peliculas, series).
+- `CINE_SCRIM`: imagen scrim base64 para el hero.
+- Funciones: `cineGo`, `cineItem`, `cineRows`, `cineMeta`, `cineHero`, `cineTop`,
+  `cinePill`, `cineScreen`, `cineScreenEvent`.
+- `cineScreen(ctx)` devuelve el árbol inmersivo (Scaffold con Stack, pill flotante,
+  hero, filas). Usar como `screen()` cuando el plugin esté activado.
+- `cineScreenEvent(ev)` maneja `open`, `cine.reload`, `cine.menu`, `cine.home`,
+  `cine.search.open`, `cine.search`, `cine.tab.*`.
+- `home()` debe devolver un array de filas `{ id, title, ref, items }`.
+- `search({q, type, cursor})` debe devolver `{ items }`.
+- El código base está en `/tmp/gnula-hd-jd/plugin.js` (líneas del módulo cine),
+  adaptando `CINE_BRAND` y los nombres de las funciones.
+
 ## 6. Bump de versión
 
 - Cada cambio funcional sube la versión (patch para fixes, minor para features).
