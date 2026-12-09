@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 
 test("plugin validation passes Kino sdk", () => {
-  const res = spawnSync("node", ["sdk/validate.mjs", ".", "--repo", "JuanDEVYT/GnulaONE_plugin"], {
+  const res = spawnSync("node", ["sdk/validate.mjs", ".", "--repo", "JuanResolve/kino-plugin-gnulaone"], {
     encoding: "utf-8",
   });
   const output = (res.stdout || "") + (res.stderr || "");
@@ -74,7 +74,7 @@ test("resolve gives a playable m3u8 stream", () => {
 });
 
 test("resolve integrates with kino-resolver provider seamlessly", () => {
-  const raw = execFileSync("node", ["sdk/run.mjs", "--provider", "../../analysis/kino-plugin-kino-resolver", ".", "resolve", "https://ww3.gnulahd.nu/ver/el-despertar/"], {
+  const raw = execFileSync("node", ["sdk/run.mjs", "--provider", "../.tmp/kino-resolver", ".", "resolve", "https://ww3.gnulahd.nu/ver/el-despertar/"], {
     encoding: "utf-8"
   });
   const data = JSON.parse(raw);
@@ -83,13 +83,15 @@ test("resolve integrates with kino-resolver provider seamlessly", () => {
   assert.equal(data.mime, "application/x-mpegURL");
 });
 
-test("screen produces declarative scaffold UI", () => {
+test("screen shows the mandatory activation view without a token", () => {
   const raw = execFileSync("node", ["sdk/run.mjs", ".", "screen"], {
     encoding: "utf-8"
   });
-  const idx = raw.indexOf("{\n  \"type\": \"scaffold\"");
+  const idx = raw.indexOf("{\n  \"type\": \"col\"");
   assert.ok(idx !== -1);
   const data = JSON.parse(raw.slice(idx));
-  assert.equal(data.type, "scaffold");
-  assert.equal(data.appBar.titleNode.alt, "GnulaONE");
+  assert.equal(data.type, "col");
+  assert.ok(Array.isArray(data.children));
+  assert.ok(data.children.some((c) => c.key === "jrName" && c.text === "JuanResolve"));
+  assert.ok(data.children.some((c) => c.key === "jrActivate"));
 });
