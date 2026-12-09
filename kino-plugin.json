@@ -1,0 +1,110 @@
+{
+  "id": "gnulaone",
+  "name": "GnulaONE",
+  "version": "8.3.2",
+  "apiVersion": 28,
+  "entry": "plugin.js",
+  "icon": "icon.png",
+  "description": "Películas, series y anime en HD desde GnulaONE con audio Latino, Castellano y Subtitulado",
+  "author": "JuanDEVYT",
+  "hosts": [
+    "ww3.gnulahd.nu",
+    "vidara.to",
+    "savefiles.com",
+    "byse.sx",
+    "bysevepoin.com",
+    "voe.sx",
+    "image.tmdb.org",
+    "1cloudfile.com",
+    "buzzheavier.com"
+  ],
+  "fetchHosts": "any",
+  "streamHosts": "any",
+  "browser": true,
+  "capabilities": [
+    "search",
+    "home",
+    "browse",
+    "episodes",
+    "resolve",
+    "screen"
+  ],
+  "screen": {
+    "label": "GnulaONE",
+    "labelEn": "GnulaONE",
+    "icon": "movie",
+    "menuOpens": "screen",
+    "opensFrom": [
+      "menu",
+      "settings"
+    ],
+    "settingsButton": {
+      "label": "Abrir GnulaONE",
+      "labelEn": "Open GnulaONE"
+    },
+    "settingsIn": "screen"
+  },
+  "categories": [
+    "movies",
+    "series",
+    "anime"
+  ],
+  "color": "#FF7A18",
+  "theme": {
+    "accent": "#FF7A18",
+    "onAccent": "#0B0D12",
+    "background": "#0B0D12",
+    "surface": "#11151D",
+    "highlight": "#FFAE66"
+  },
+  "section": {
+    "label": "GnulaONE",
+    "labelEn": "GnulaONE"
+  },
+  "settings": [
+    {
+      "key": "preferredLang",
+      "type": "select",
+      "label": "Idioma de audio preferido",
+      "labelEn": "Preferred audio language",
+      "hint": "Selecciona el idioma prioritario al buscar enlaces",
+      "hintEn": "Select priority language when fetching links",
+      "options": [
+        {
+          "value": "latino",
+          "label": "Latino",
+          "labelEn": "Latin Spanish"
+        },
+        {
+          "value": "castellano",
+          "label": "Castellano",
+          "labelEn": "Castilian Spanish"
+        },
+        {
+          "value": "subtitulado",
+          "label": "Subtitulado",
+          "labelEn": "Subtitled"
+        }
+      ],
+      "default": "latino"
+    }
+  ],
+  "recommends": [
+    "xuper-plugin/kino-plugin-kino-resolver"
+  ],
+  "consumes": {
+    "resolver": {
+      "repo": "xuper-plugin/kino-plugin-kino-resolver",
+      "door": "resolver",
+      "calls": [
+        "resolve",
+        "normalizeHost",
+        "rank"
+      ]
+    }
+  },
+  "signature": {
+    "authorKey": "0036d8031405ef39f52a4c120617f46a8db166fa23867367f7ae68360f7e31cd",
+    "value": "442aebd20ef8e5eea347670ca81ea31810975492fc2888098d2791bd5af23e32571ed91a2c2d0ac5bc0bc86ca172171e4975d7f59157e6f9d4c264f8258e3605"
+  }
+}

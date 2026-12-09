@@ -1,0 +1,7 @@
+node_modules/
+.kino-*
+dist/
+*.log
+.DS_Store
+entregables/
+sdk/
